@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '37 3 * * 1'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Format, lint, and offline tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+      - name: Check that the release tag matches Cargo.toml
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Expected v$version, got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --all-features
+
+  audit:
+    name: RustSec and workflow lint
+    # The prebuilt cargo-audit requires glibc 2.39.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install verified audit and lint tools
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          lint=actionlint_1.7.12_linux_amd64.tar.gz
+          audit=cargo-audit-x86_64-unknown-linux-gnu-v0.22.0.tgz
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$lint"
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.0/$audit"
+          printf '%s  %s\n' \
+            8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$lint" \
+            210d47f963a3570bd47645c983893bdbcb562a0cbc440d8b0aafc250bfefe118 "$audit" \
+            | sha256sum --check
+          mkdir -p verified-tools
+          tar -xzf "$lint" -C verified-tools actionlint
+          tar -xzf "$audit" -C verified-tools --strip-components=1 "${audit%.tgz}/cargo-audit"
+          echo "$RUNNER_TEMP/verified-tools" >> "$GITHUB_PATH"
+      - run: actionlint
+      - run: cargo audit

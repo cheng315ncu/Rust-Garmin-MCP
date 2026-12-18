@@ -2,93 +2,98 @@ name: Release
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
-env:
-  BINARY_NAME: garmin-mcp
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  create-release:
-    name: Create GitHub Release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Create release entry
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
+  verify:
+    uses: ./.github/workflows/ci.yml
 
-  build-and-upload:
+  build:
     name: Build ${{ matrix.target }}
-    needs: create-release
+    needs: verify
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            archive_ext: tar.gz
-            binary_name: garmin-mcp
-          - os: macos-14
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-15-intel
             target: x86_64-apple-darwin
-            archive_ext: tar.gz
-            binary_name: garmin-mcp
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
-            archive_ext: tar.gz
-            binary_name: garmin-mcp
-          - os: windows-latest
+          - os: windows-2022
             target: x86_64-pc-windows-msvc
-            archive_ext: zip
-            binary_name: garmin-mcp.exe
-
+    env:
+      TARGET: ${{ matrix.target }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          targets: ${{ matrix.target }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
 
-      # rquest -> boring-sys2 compiles BoringSSL from source. Its CMakeLists
-      # does enable_language(ASM_NASM) on x86/x86_64 Windows, and NASM is not
-      # on the windows runner image. Not needed before v0.2.0, when the HTTP
-      # stack was still reqwest/rustls.
-      - name: Install NASM (BoringSSL assembly on Windows)
-        if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
-
-      - name: Cache Rust artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
-
-      - name: Build release binary
-        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Test and build locked release
+        shell: bash
+        run: |
+          rustup target add "$TARGET"
+          cargo test --release --locked --all-features --target "$TARGET"
+          cargo build --release --locked --target "$TARGET" --bin garmin-mcp
 
       - name: Package Unix binary
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          asset_name="${BINARY_NAME}-${GITHUB_REF_NAME}-${{ matrix.target }}.${{ matrix.archive_ext }}"
-          tar -czf "${asset_name}" -C "target/${{ matrix.target }}/release" "${{ matrix.binary_name }}"
-          echo "ASSET_NAME=${asset_name}" >> "${GITHUB_ENV}"
+          mkdir dist
+          tar -czf "dist/garmin-mcp-${GITHUB_REF_NAME}-$TARGET.tar.gz" \
+            -C "target/$TARGET/release" garmin-mcp
 
       - name: Package Windows binary
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $assetName = "${env:BINARY_NAME}-${env:GITHUB_REF_NAME}-${{ matrix.target }}.${{ matrix.archive_ext }}"
-          Compress-Archive -Path "target/${{ matrix.target }}/release/${{ matrix.binary_name }}" -DestinationPath $assetName
-          Add-Content -Path $env:GITHUB_ENV -Value "ASSET_NAME=$assetName"
+          New-Item -ItemType Directory -Path dist
+          Compress-Archive -Path "target/$env:TARGET/release/garmin-mcp.exe" `
+            -DestinationPath "dist/garmin-mcp-$env:GITHUB_REF_NAME-$env:TARGET.zip"
 
-      - name: Upload asset to release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: garmin-mcp-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: garmin-mcp-*
+          path: dist
+          merge-multiple: true
+      - name: Check packages and publish
+        working-directory: dist
         shell: bash
-        run: gh release upload "${GITHUB_REF_NAME}" "${ASSET_NAME}" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          archives=(garmin-mcp-*.tar.gz garmin-mcp-*.zip)
+          [[ ${#archives[@]} -eq 5 ]]
+          sha256sum "${archives[@]}" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "$GITHUB_REF_NAME" "${archives[@]}" SHA256SUMS

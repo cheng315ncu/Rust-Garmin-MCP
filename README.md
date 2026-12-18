@@ -1,6 +1,6 @@
 # Garmin MCP Server (Rust)
 
-> **This project will no longer be maintained.** Development is moving to a new platform that can take health data from more than one device. This repository stays available for existing installs. No further features or fixes are planned here.
+> **Active feature development has moved to a platform that supports more than one device.** This repository remains available for existing Garmin installs; v0.2.1 is a dependency and build maintenance release.
 >
 > **本專案之後不再維護。** 後續會改到新的平台，讓一份服務可以接多台裝置。這裡保留給已經在用的人，不再加功能或修補。
 
@@ -128,21 +128,33 @@ Days with no data appear as date-only rows (the time series is never truncated).
 
 ## Installation
 
+### Download a release
+
+[GitHub Releases](https://github.com/cheng315ncu/Rust-Garmin-MCP/releases) provides prebuilt archives for Linux and macOS (x86-64 and ARM64), and Windows (x86-64). Compare the archive's SHA-256 hash with the accompanying `SHA256SUMS` before extracting it (`sha256sum` on Linux, `shasum -a 256` on macOS, or `Get-FileHash` in PowerShell).
+
 ### Build from source
 
+A fresh build needs CMake, Go, a C/C++ toolchain, and libclang for BoringSSL. On Windows, also install NASM and the MSVC build tools.
+
 ```bash
-git clone <this-repo>
-cd garmin_mcp_rust
-cargo build --release
-# Binary at: target/release/garmin-mcp
+git clone https://github.com/cheng315ncu/Rust-Garmin-MCP.git
+cd Rust-Garmin-MCP
+cargo build --release --locked
+# Binary at: target/release/garmin-mcp (garmin-mcp.exe on Windows)
 ```
 
 ### Install to PATH
 
 ```bash
-cargo install --path .
+cargo install --locked --path .
 # Binary installed to ~/.cargo/bin/garmin-mcp
 ```
+
+### CI and release process
+
+CI runs on pull requests and pushes to `main`, and weekly to pick up new RustSec advisories. It checks formatting, Clippy, credential-free tests, workflow syntax, and `Cargo.lock`. Dependabot opens monthly dependency update PRs.
+
+To release, update the package version and commit `Cargo.toml` and `Cargo.lock` together. After CI passes on `main`, tag that commit `v<version>` and push the tag. The tag workflow reruns CI, tests and builds the five native targets, and publishes all archives with `SHA256SUMS` only after all builds pass. Live Garmin login is not part of CI.
 
 ---
 
