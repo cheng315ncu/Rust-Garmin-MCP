@@ -46,8 +46,23 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2
-        with:
-          tool: cargo-audit@0.22.0,actionlint@1.7.12
+      - name: Install verified audit and lint tools
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          lint=actionlint_1.7.12_linux_amd64.tar.gz
+          audit=cargo-audit-x86_64-unknown-linux-gnu-v0.22.0.tgz
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/rhysd/actionlint/releases/download/v1.7.12/$lint"
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.22.0/$audit"
+          printf '%s  %s\n' \
+            8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8 "$lint" \
+            210d47f963a3570bd47645c983893bdbcb562a0cbc440d8b0aafc250bfefe118 "$audit" \
+            | sha256sum --check
+          mkdir -p verified-tools
+          tar -xzf "$lint" -C verified-tools actionlint
+          tar -xzf "$audit" -C verified-tools --strip-components=1 "${audit%.tgz}/cargo-audit"
+          echo "$RUNNER_TEMP/verified-tools" >> "$GITHUB_PATH"
       - run: actionlint
       - run: cargo audit

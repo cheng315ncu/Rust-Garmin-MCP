@@ -44,10 +44,10 @@ Adjust or drop those on a machine where the toolchain is installed normally.
 
 ### Do not "fix" the rquest dependency
 
-`rquest` is fully yanked from crates.io (all versions). It is pulled as a git dep on tag `v5.1.0`,
-plus a `[patch.crates-io]` override so `rquest-util`'s transitive `rquest >=3` requirement resolves
-to the same git source. Removing either half breaks resolution. (`rquest` v5.3.0+ was renamed
-`wreq` — a different crate.)
+`rquest` is fully yanked from crates.io (all versions). The original `v5.1.0` tag is now hosted at
+`0x676e67/wreq`; the old `0x676e67/rquest` URL no longer serves that tag. Keep the
+`[patch.crates-io]` override so `rquest-util` resolves to the same source. The git tag still
+contains `rquest`, not the newer `wreq` crate.
 
 ## Architecture
 

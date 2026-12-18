@@ -1758,7 +1758,7 @@ dependencies = [
 [[package]]
 name = "rquest"
 version = "5.1.0"
-source = "git+https://github.com/0x676e67/rquest.git?tag=v5.1.0#3da85ff50bc68fdf956f709f67ef5e687307fbe1"
+source = "git+https://github.com/0x676e67/wreq.git?tag=v5.1.0#3da85ff50bc68fdf956f709f67ef5e687307fbe1"
 dependencies = [
  "antidote",
  "arc-swap",
