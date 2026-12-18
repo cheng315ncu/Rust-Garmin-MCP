@@ -30,7 +30,7 @@ chrono = "0.4"
 # every `rquest` resolution (ours + rquest-util's) to the same git source.
 rquest = { git = "https://github.com/0x676e67/wreq.git", tag = "v5.1.0", features = ["json", "cookies"] }
 rquest-util = "2"
-base64 = "0.22"
+base64 = "0.23"
 regex = "1"
 
 [patch.crates-io]
